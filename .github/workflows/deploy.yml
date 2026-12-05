@@ -1,0 +1,112 @@
+
+name: Static Website Test Build Deploy
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+
+  # STAGE 1 - TEST
+  test:
+    name: Test Static Website
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Check HTML File
+        run: |
+          test -f index.html
+          echo "HTML file found"
+
+      - name: Validate HTML
+        run: |
+          grep -qi "<html" index.html
+          grep -qi "<head" index.html
+          grep -qi "<body" index.html
+          echo "HTML validation passed"
+
+      - name: Check CSS and JS Files
+        run: |
+          find . -name "*.css" -not -path "./.git/*"
+          find . -name "*.js" -not -path "./.git/*"
+          echo "CSS and JavaScript checks completed"
+
+      - name: Test Completed
+        run: echo "All tests passed!"
+
+
+  # STAGE 2 - BUILD
+  build:
+    name: Build Static Website
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Create Build Folder
+        run: |
+          mkdir -p dist
+
+          rsync -av \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='dist' \
+            ./ dist/
+
+      - name: Verify Build
+        run: |
+          test -f dist/index.html
+          echo "Build successful!"
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-website
+          path: dist/
+
+
+  # STAGE 3 - DEPLOY
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Download Build Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: static-website
+          path: dist/
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/
+
+      - name: Deploy Website
+        id: deployment
+        uses: actions/deploy-pages@v5
